@@ -3,15 +3,19 @@ import SwiftUI
 @main
 struct CoffeeApp: App {
     @State private var caffeine = Caffeine()
+    /// Shows the live counter and the last session time. Saved between launches.
+    @AppStorage("showTimers") private var showTimers = true
 
     var body: some Scene {
         MenuBarExtra {
             Button(caffeine.isActive ? "Deactivate" : "Activate") {
                 caffeine.toggle()
             }
-            if !caffeine.isActive, let duration = caffeine.lastDuration {
+            if showTimers, !caffeine.isActive, let duration = caffeine.lastDuration {
                 Text("Last session: \(Caffeine.format(duration))")
             }
+            Divider()
+            Toggle("Show Timers", isOn: $showTimers)
             Divider()
             Button("Quit") {
                 caffeine.stop()
@@ -21,7 +25,7 @@ struct CoffeeApp: App {
         } label: {
             HStack(spacing: 4) {
                 Image(nsImage: caffeine.isActive ? MenuIcon.active : MenuIcon.inactive)
-                if caffeine.isActive {
+                if showTimers, caffeine.isActive {
                     // Minutes only, so the menu bar doesn't tick every second.
                     Text(Caffeine.format(caffeine.elapsed, seconds: false))
                         .monospacedDigit()
