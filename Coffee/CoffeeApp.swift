@@ -9,6 +9,9 @@ struct CoffeeApp: App {
             Button(caffeine.isActive ? "Deactivate" : "Activate") {
                 caffeine.toggle()
             }
+            if !caffeine.isActive, let duration = caffeine.lastDuration {
+                Text("Last session: \(Caffeine.format(duration))")
+            }
             Divider()
             Button("Quit") {
                 caffeine.stop()
@@ -16,7 +19,14 @@ struct CoffeeApp: App {
             }
             .keyboardShortcut("q")
         } label: {
-            Image(nsImage: caffeine.isActive ? MenuIcon.active : MenuIcon.inactive)
+            HStack(spacing: 4) {
+                Image(nsImage: caffeine.isActive ? MenuIcon.active : MenuIcon.inactive)
+                if caffeine.isActive {
+                    // Minutes only, so the menu bar doesn't tick every second.
+                    Text(Caffeine.format(caffeine.elapsed, seconds: false))
+                        .monospacedDigit()
+                }
+            }
         }
     }
 }
@@ -62,7 +72,13 @@ enum MenuIcon {
 @Observable
 final class Caffeine {
     private(set) var isActive = false
+    /// How long the last session stayed on (wall-clock time, sleep included).
+    private(set) var lastDuration: TimeInterval?
+    /// Time on in the current session, refreshed every second while active.
+    private(set) var elapsed: TimeInterval = 0
     private var process: Process?
+    private var startedAt: Date?
+    private var timer: Timer?
 
     func toggle() {
         isActive ? stop() : start()
@@ -76,13 +92,17 @@ final class Caffeine {
         p.terminationHandler = { [weak self] ended in
             Task { @MainActor in
                 guard let self, self.process === ended else { return }
-                self.process = nil
-                self.isActive = false
+                self.finish()
             }
         }
         do {
             try p.run()
             process = p
+            startedAt = Date()
+            elapsed = 0
+            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.tick() }
+            }
             isActive = true
         } catch {
             NSLog("Coffee: failed to start caffeinate: \(error)")
@@ -91,7 +111,32 @@ final class Caffeine {
 
     func stop() {
         process?.terminate()
+        finish()
+    }
+
+    private func tick() {
+        if let startedAt {
+            elapsed = Date().timeIntervalSince(startedAt)
+        }
+    }
+
+    private func finish() {
+        timer?.invalidate()
+        timer = nil
+        if let startedAt {
+            lastDuration = Date().timeIntervalSince(startedAt)
+        }
+        startedAt = nil
         process = nil
         isActive = false
+    }
+
+    /// e.g. "45s", "12m 5s", "1h 23m"; without seconds: "0m", "12m", "1h 23m"
+    static func format(_ duration: TimeInterval, seconds: Bool = true) -> String {
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = seconds ? [.hour, .minute, .second] : [.hour, .minute]
+        formatter.unitsStyle = .abbreviated
+        formatter.maximumUnitCount = 2
+        return formatter.string(from: duration) ?? ""
     }
 }
